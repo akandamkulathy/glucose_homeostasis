@@ -582,7 +582,7 @@ button.mustread{border-color:#C2410C!important}
 
     <div id="rightcol">
       <div class="card" id="controlCard">
-        <div class="card-h"><h3>Controls</h3><button class="btn" id="bDefaults" title="Return every control to its default without changing the subject" style="padding:3px 10px;font-size:13px">Defaults</button></div>
+        <div class="card-h"><h3>Controls</h3><button class="btn" id="bDefaults" title="Return every control to the value this experiment started with, without changing the subject" style="padding:3px 10px;font-size:13px">Defaults</button></div>
         <div class="card-b" id="controlBody"></div>
       </div>
       <div class="card" style="margin-top:13px" id="clockCard">
@@ -2287,9 +2287,21 @@ $('bPlay').addEventListener('click',()=>{if(advT!==null)finishAdvance();running=
   $('bPlay').className=running?'btn primary':'btn go';});
 $('bUndo').addEventListener('click',()=>{act('undo');undo();logit('stepped back one action');});
 $('bDefaults').addEventListener('click',()=>{
-  act('defaults'); snapshot(); logit('controls returned to defaults');
-  const keep=S; C=baseC(); S=keep; buildControls();
-  if(lastD) render(lastD);
+  act('defaults'); snapshot();
+  // Inside a patient module the subject's pathology lives in the module's setup
+  // controls, so "defaults" has to mean the values THIS experiment started with.
+  // Falling back to baseC() here silently restores insulin secretion and cures
+  // the patient mid-case.
+  const scoped=activeMod&&activeMod.setup&&activeMod.setup.C;
+  logit(scoped?'controls returned to this case’s starting values'
+              :'controls returned to defaults');
+  const keep=S;
+  C=baseC(); if(scoped) Object.assign(C,activeMod.setup.C);
+  S=keep; buildControls();
+  // Recompute before rendering. render(lastD) on its own redraws the PREVIOUS
+  // experiment's derived values next to the new control settings, so every
+  // reading stays stale until the clock next moves.
+  lastD=step(S,C,1e-6); render(lastD); drawStrip(); drawBig();
 });
 
 $('cMeal').addEventListener('click',e=>{const b=e.target.closest('button'); if(!b)return;
@@ -2342,7 +2354,7 @@ document.querySelectorAll('[data-start]').forEach(b=>b.addEventListener('click',
   if(b.dataset.start==='orient') setTimeout(openOrientMenu,220);
 }));
 ['about_open','about_open_w'].forEach(id=>{const e=$(id); if(e) e.addEventListener('click',()=>{fadeIn('about',240);});});
-const VERSION='0.9.1', BUILD='2026-10-31';
+const VERSION='1.0.1', BUILD='2026-11-07';
 const LVLNEW={
  7:'The whole model, with no set task, plus a control for acute illness. Nothing here is part of the laboratory sequence.',
  1:'The essentials: food arriving, the blood glucose pool, and the energy the body spends.',

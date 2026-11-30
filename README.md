@@ -8,9 +8,32 @@ server.
 Reservoirs hold chemical energy. Arrows are the rates at which energy moves between them.
 Students set conditions, run the clock, and read the result.
 
-**Prototype v0.9.1**, built 2026-10-31. The version shows beside the wordmark and in full
+**v1.0.1**, built 2026-11-07. The version shows beside the wordmark and in full
 under About; both read one `VERSION` constant in `index.html`, so bumping it there is enough.
 Please quote it in any bug report.
+
+`1.0.0` is the build that went live for the first class session on 5 November 2026. It was
+tagged `v0.9.1` in its own About line, because the number was raised to 1.0.0 only after the
+launch; there is no separate 1.0.0 artifact. Note that two different builds carry the
+`v0.9.1` tag — the one before and the one after the diagram was stretched to a
+1560 × 854 viewBox — so for anything from before the launch, go by `BUILD` rather than
+`VERSION`.
+
+### Fixed in 1.0.1
+
+Both bugs were found by UGTAs reviewing the first lab activity, and both sit on the
+**Defaults** button.
+
+- **Defaults re-rendered stale values.** The handler called `render(lastD)` without
+  recomputing, so after *Reset → Defaults* the control slider read 100% while every
+  measurement, the hormone panel and the diagram still showed the previous experiment's
+  numbers, until the clock next moved. It now recomputes first, matching what Reset
+  already did.
+- **Defaults cured the patient.** Both patient modules carry their pathology in the
+  scenario's controls (`dka` sets `betaFn:0`; `hypo` sets `betaFn:0, insulinInf:10`), and
+  Defaults reset to `baseC()` with no guard, so pressing it mid-case restored insulin
+  secretion while the body stayed at 450 mg/dL. Defaults now restores the active module's
+  own starting controls; outside a module the behaviour is unchanged.
 
 ## Layout and features
 
@@ -53,7 +76,9 @@ Please quote it in any bug report.
   to whichever list it was opened from, or leave and open the main menu. The module banner
   carries the same route back, so choosing to stay does not strand anyone.
 
-The previous published version is kept as `index.previous.html`.
+Earlier published versions are recoverable from the repository's history and from the tagged
+releases, so no copy of a previous build is kept beside `index.html`. `CHANGELOG.md` records
+what changed in each one.
 
 ## Starting
 
