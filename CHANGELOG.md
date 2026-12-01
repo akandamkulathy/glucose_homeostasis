@@ -8,6 +8,30 @@ have to change.
 The version is a single `VERSION` constant in `index.html`, shown beside the wordmark and in
 full under About. `BUILD` carries the build date. Please quote both in any bug report.
 
+## 1.2.0 — 2026-12-01
+
+Measurement handles can be dragged.
+
+- Pins and the tangent are draggable along the horizontal axis. The pointer shows a resize
+  cursor over a handle, and the readout updates continuously during the drag.
+- Clicking a pin without moving it still removes it, so the old gesture is intact. A drag
+  suppresses the click that follows it, which would otherwise delete the pin just moved.
+- Built on pointer events with pointer capture, so it works with a mouse, a trackpad or a
+  finger, and a drag survives the pointer leaving the plot. The plot takes `touch-action:pan-y`
+  so a horizontal drag is not stolen by touch panning while vertical page scrolling still works.
+- Repaints are throttled to one per animation frame during a drag.
+- A fourth step added to *Reading the graphs*: drag the two points together and watch the
+  average rate steepen toward the instantaneous one. Verified by driving a real drag — anchored
+  at 6 h and pulled in from 14 h, the reported average rate climbs 0.007 → 0.029 mg/dL per h
+  against a tangent of 0.034 at the anchor.
+
+Why this matters beyond convenience: narrowing an interval previously meant deleting a pin and
+clicking a new one at each width, so the convergence had to be inferred across separate
+readings. Dragging makes it one continuous motion with the number changing as you watch, which
+is the difference between being told a derivative is a limit and seeing it.
+
+No change to the physiological engine.
+
 ## 1.1.0 — 2026-12-01
 
 Measurement tools on the expanded plot, asked for by students after the first class session:

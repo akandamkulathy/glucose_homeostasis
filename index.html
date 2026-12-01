@@ -202,6 +202,7 @@ nav.tabs button:focus-visible,.btn:focus-visible,select:focus-visible{outline:2p
 .miniprobe,.mprobe{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--ink-2);min-height:15px;margin-top:2px}
 .pinlab{font-family:"IBM Plex Mono",monospace;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 #pinlist{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-top:7px}
+#bigPlot{touch-action:pan-y}
 .pin{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--ink-2);padding:3px 9px;
   border:1px solid var(--line);border-radius:999px;background:var(--panel-2)}
 .meas{flex-basis:100%;font-family:"IBM Plex Mono",monospace;font-size:12.5px;color:var(--ink-2);
@@ -1812,8 +1813,66 @@ function attachProbe(cv,outEl){
     outEl.style.color=cssv('--ink-2');
     cv.probeX=xv; redrawProbe(cv);
   };
-  cv.addEventListener('mousemove',e=>show(e,false));
+  /* ---- dragging the measurement handles ----
+     Pins and the tangent are vertical handles, so hit-testing and dragging both
+     work in x alone and the whole dashed line is the target. Pointer events
+     rather than mouse events, so this works on a tablet; setPointerCapture keeps
+     the drag alive when the pointer leaves the canvas. A pin is dragged when the
+     pointer moves and removed when it does not, which keeps the old click-to-
+     remove gesture intact. */
+  const HIT=9;                                        // px, handle grab radius
+  const pxOf=xv=>{const m=PLOTMETA.get(cv); return m.L+(xv-m.x0)/(m.x1-m.x0)*m.pw;};
+  const xAt=e=>{
+    const m=PLOTMETA.get(cv); if(!m) return null;
+    const px=e.clientX-cv.getBoundingClientRect().left;
+    if(px<m.L-4||px>m.L+m.pw+4) return null;
+    return m.x0+(px-m.L)/m.pw*(m.x1-m.x0);
+  };
+  const hitAt=e=>{
+    const m=PLOTMETA.get(cv); if(!m) return null;
+    const px=e.clientX-cv.getBoundingClientRect().left;
+    let best=null,bd=HIT;
+    (cv.pins||[]).forEach((v,i)=>{const d=Math.abs(pxOf(v)-px); if(d<bd){bd=d;best={kind:'pin',i:i};}});
+    if(cv.tangentX!=null){const d=Math.abs(pxOf(cv.tangentX)-px); if(d<bd){bd=d;best={kind:'tan'};}}
+    return best;
+  };
+  let drag=null, moved=false, raf=0;
+  const paint=()=>{ raf=0; redrawProbe(cv); renderPins(cv,outEl); };
+  const queue=()=>{ if(!raf) raf=requestAnimationFrame(paint); };
+
+  cv.addEventListener('pointerdown',e=>{
+    if(e.pointerType==='mouse'&&e.button!==0) return;
+    const h=hitAt(e); if(!h) return;
+    drag=h; moved=false;
+    try{cv.setPointerCapture(e.pointerId);}catch(_){}
+    cv.style.cursor='grabbing';
+    e.preventDefault();
+  });
+  cv.addEventListener('pointermove',e=>{
+    if(drag){
+      const xv=xAt(e); if(xv==null) return;
+      moved=true;
+      if(drag.kind==='pin') cv.pins[drag.i]=xv; else cv.tangentX=xv;
+      cv.probeX=null; if(outEl) outEl.textContent='';
+      queue();                                        // one repaint per frame
+      return;
+    }
+    cv.style.cursor=hitAt(e)?'ew-resize':'';
+    show(e,false);
+  });
+  const endDrag=e=>{
+    if(!drag) return;
+    try{cv.releasePointerCapture(e.pointerId);}catch(_){}
+    drag=null;
+    cv.style.cursor=hitAt(e)?'ew-resize':'';
+    if(moved) cv._suppressClick=true;                 // a real drag must not toggle
+    paint();
+  };
+  cv.addEventListener('pointerup',endDrag);
+  cv.addEventListener('pointercancel',endDrag);
+
   cv.addEventListener('click',e=>{
+    if(cv._suppressClick){ cv._suppressClick=false; return; }
     const m=PLOTMETA.get(cv); if(!m) return;
     const r=cv.getBoundingClientRect(), px=e.clientX-r.left;
     if(px<m.L-4||px>m.L+m.pw+4) return;
@@ -1836,7 +1895,8 @@ function attachProbe(cv,outEl){
     cv.tangentX=(cv.tangentX!=null&&Math.abs(cv.tangentX-xv)<(m.x1-m.x0)*0.02)?null:xv;
     redrawProbe(cv); renderPins(cv,outEl);
   });
-  cv.addEventListener('mouseleave',()=>{ if(outEl) outEl.textContent=''; cv.probeX=null; redrawProbe(cv); });
+  cv.addEventListener('mouseleave',()=>{ if(drag) return;
+    if(outEl) outEl.textContent=''; cv.probeX=null; cv.style.cursor=''; redrawProbe(cv); });
 }
 function attachMiniProbe(cv){
   if(cv.dataset.mprobed) return; cv.dataset.mprobed='1';
@@ -2045,8 +2105,11 @@ const MODULES=[
    {t:'Click the curve right at the start, then again at about 12 h. Two saved points make a secant: the row under the plot gives the change in each variable and the average rate between them.',
     done:()=>{const cv=$('bigPlot'); return !!cv&&(cv.pins||[]).length>=2;}, at:()=>RD.bigPlot()},
    {t:'Now double-click the curve just after the fast begins. That draws a tangent and reports the instantaneous rate there, which is more than twenty times the average you just measured \u2014 almost the whole fall happens in the first half hour.',
-    done:()=>{const cv=$('bigPlot'); return !!cv&&cv.tangentX!=null;}, at:()=>RD.bigPlot()}],
-  debrief:'The first menu is always the vertical axis and the second the horizontal, so setting the second to anything other than Time plots one variable against another. Because every variable is recorded as the model runs, you can decide what to plot after the experiment is over, and the large plot on the Graphs tab is where you read values off a curve. Two saved points measure an average rate and a double-click measures an instantaneous one. Both are measured from the recorded curve rather than taken from the model, which is why they converge as you move the two points closer together. Against Time a slope is a rate; against another variable, as in the glycogen plot you made a moment ago, the same measurement is a ratio in mixed units \u2014 how much plasma glucose each gram of glycogen buys \u2014 and Area is unavailable there, because an area under that curve would not mean anything.'},
+    done:()=>{const cv=$('bigPlot'); return !!cv&&cv.tangentX!=null;}, at:()=>RD.bigPlot()},
+   {t:'Both points can be dragged. Pull the twelve-hour point back toward the start and watch the average rate steepen as the gap narrows: the closer together the two points, the nearer the average gets to the instantaneous rate.',
+    done:()=>{const cv=$('bigPlot'); const q=(cv&&cv.pins||[]).slice().sort((a,b)=>a-b);
+              return q.length>1&&Math.abs(q[q.length-1]-q[0])<1.0;}, at:()=>RD.bigPlot()}],
+  debrief:'The first menu is always the vertical axis and the second the horizontal, so setting the second to anything other than Time plots one variable against another. Because every variable is recorded as the model runs, you can decide what to plot after the experiment is over, and the large plot on the Graphs tab is where you read values off a curve. Two saved points measure an average rate and a double-click measures an instantaneous one. Both are measured from the recorded curve rather than taken from the model, which is why they converge as you move the two points closer together. Dragging a point moves it and clicking it removes it. Against Time a slope is a rate; against another variable, as in the glycogen plot you made a moment ago, the same measurement is a ratio in mixed units \u2014 how much plasma glucose each gram of glycogen buys \u2014 and Area is unavailable there, because an area under that curve would not mean anything.'},
 
  {id:'orient4',lv:3,kind:'orientation',t:'Reading the regulation',
   brief:'Insulin and glucagon appear in a panel at the lower left of the diagram. Circular badges beside the arrows mark the flows each hormone acts on: a plus for an increase, a minus for a decrease.',
@@ -2540,7 +2603,7 @@ document.querySelectorAll('[data-start]').forEach(b=>b.addEventListener('click',
   if(b.dataset.start==='orient') setTimeout(openOrientMenu,220);
 }));
 ['about_open','about_open_w'].forEach(id=>{const e=$(id); if(e) e.addEventListener('click',()=>{fadeIn('about',240);});});
-const VERSION='1.1.0', BUILD='2026-12-01';
+const VERSION='1.2.0', BUILD='2026-12-01';
 const LVLNEW={
  7:'The whole model, with no set task, plus a control for acute illness. Nothing here is part of the laboratory sequence.',
  1:'The essentials: food arriving, the blood glucose pool, and the energy the body spends.',

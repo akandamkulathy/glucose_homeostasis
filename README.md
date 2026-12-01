@@ -8,7 +8,7 @@ server.
 Reservoirs hold chemical energy. Arrows are the rates at which energy moves between them.
 Students set conditions, run the clock, and read the result.
 
-**v1.1.0**, built 2026-12-01. The version shows beside the wordmark and in full
+**v1.2.0**, built 2026-12-01. The version shows beside the wordmark and in full
 under About; both read one `VERSION` constant in `index.html`, so bumping it there is enough.
 Please quote it in any bug report.
 
@@ -18,6 +18,10 @@ launch; there is no separate 1.0.0 artifact. Note that two different builds carr
 `v0.9.1` tag — the one before and the one after the diagram was stretched to a
 1560 × 854 viewBox — so for anything from before the launch, go by `BUILD` rather than
 `VERSION`.
+
+### Added in 1.2.0
+
+Dragging for every measurement handle; see **Measuring a curve** below.
 
 ### Added in 1.1.0
 
@@ -166,9 +170,15 @@ controls and clock move here with you, so you can adjust and re-run without swit
 
 **Measuring a curve.** On the expanded plot, two pinned points draw a secant between them and
 report the change in each variable and the average rate; further pins measure each consecutive
-pair, so narrowing the gap shows the average rate converging on the instantaneous one.
-Double-clicking the curve draws a tangent at that point and reports the instantaneous rate, and
-double-clicking it again removes it. A **Measure** row offers Secant, Area and Both; Area shades
+pair. Double-clicking the curve draws a tangent at that point and reports the instantaneous
+rate, and double-clicking it again removes it.
+
+Every handle is draggable. The pointer shows a resize cursor over a point, and dragging one
+updates the measurement continuously, so pulling two points together shows the average rate
+walking toward the instantaneous one rather than requiring a fresh pair of clicks at each width.
+A point that is clicked without being moved is removed, as before. Dragging uses pointer events
+and pointer capture, so it works with a mouse, a trackpad or a finger, survives the pointer
+leaving the plot mid-drag, and leaves vertical page scrolling alone. A **Measure** row offers Secant, Area and Both; Area shades
 between the outermost pins and integrates by trapezoid.
 
 Both the secant and the tangent are measured from the recorded curve rather than taken from the
