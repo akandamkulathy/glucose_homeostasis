@@ -8,7 +8,7 @@ server.
 Reservoirs hold chemical energy. Arrows are the rates at which energy moves between them.
 Students set conditions, run the clock, and read the result.
 
-**v1.0.1**, built 2026-11-07. The version shows beside the wordmark and in full
+**v1.1.0**, built 2026-12-01. The version shows beside the wordmark and in full
 under About; both read one `VERSION` constant in `index.html`, so bumping it there is enough.
 Please quote it in any bug report.
 
@@ -18,6 +18,13 @@ launch; there is no separate 1.0.0 artifact. Note that two different builds carr
 `v0.9.1` tag — the one before and the one after the diagram was stretched to a
 1560 × 854 viewBox — so for anything from before the launch, go by `BUILD` rather than
 `VERSION`.
+
+### Added in 1.1.0
+
+Secant, tangent and bounded-integral measurement on the expanded plot, with axis-aware units;
+see **Measuring a curve** below. Introduced in the *Reading the graphs* orientation module, so
+students meet the tools in the app rather than only in an activity sheet. Asked for by students
+after the first class session.
 
 ### Fixed in 1.0.1
 
@@ -156,6 +163,30 @@ with its time and value; clicking drops a pin there, so several points can be co
 once, and clicking a pin again removes it. Pinned coordinates are also listed beneath the
 expanded plot. Save a run to leave it on the plot and compare two conditions directly. The
 controls and clock move here with you, so you can adjust and re-run without switching tabs.
+
+**Measuring a curve.** On the expanded plot, two pinned points draw a secant between them and
+report the change in each variable and the average rate; further pins measure each consecutive
+pair, so narrowing the gap shows the average rate converging on the instantaneous one.
+Double-clicking the curve draws a tangent at that point and reports the instantaneous rate, and
+double-clicking it again removes it. A **Measure** row offers Secant, Area and Both; Area shades
+between the outermost pins and integrates by trapezoid.
+
+Both the secant and the tangent are measured from the recorded curve rather than taken from the
+model. The model stores no net rate for any level variable — `glyl` is glycogenolysis alone,
+`lipo` lipolysis alone, `ketoP` production alone, and there is no `dG/dt` at all — so a
+model-exact tangent is not available. Measuring both the same way is also what makes them agree
+as the interval narrows.
+
+The labels follow the horizontal axis, because the axis decides what the number means:
+
+| horizontal axis | secant and tangent | Area |
+|---|---|---|
+| Time | a **rate**, in the variable's units per hour | integral of a rate is a **total** (g, kcal); of a level or concentration it is an **area under the curve** (mg/dL·h), a clinical index and not a quantity of anything |
+| any other variable | a **slope** in mixed units — mg/dL per g is how much plasma glucose each gram of glycogen buys — never called a rate | unavailable, with a note saying why |
+
+Where a plot carries two dependent variables, the measurement applies to the first and says so.
+When zero lies outside the vertical range the integral is still taken from zero, and the readout
+says the shaded band is clipped at the axis.
 
 **Modules.** Twelve guided investigations, one set per level. Opening a module shows its
 brief first, as a chart for the patients, and only then loads the model. Each states what is

@@ -204,6 +204,14 @@ nav.tabs button:focus-visible,.btn:focus-visible,select:focus-visible{outline:2p
 #pinlist{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-top:7px}
 .pin{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--ink-2);padding:3px 9px;
   border:1px solid var(--line);border-radius:999px;background:var(--panel-2)}
+.meas{flex-basis:100%;font-family:"IBM Plex Mono",monospace;font-size:12.5px;color:var(--ink-2);
+  padding:5px 10px;border:1px solid var(--line);border-left:4px solid var(--frame);
+  border-radius:7px;background:var(--panel-2)}
+.meas b{color:var(--ink);font-weight:600}
+.meas.tan{border-left-color:var(--warn)}
+.meas.dim{color:var(--muted);border-left-color:var(--line)}
+.btn.pmode{padding:2px 9px;font-size:12.5px;font-family:"IBM Plex Mono",monospace}
+.btn.pmode.on{background:var(--frame);border-color:var(--frame);color:#fff}
 .mini h4{font-size:13px;font-weight:500;color:var(--muted);margin:0 0 5px}
 .mini select{width:100%;font-family:"IBM Plex Sans",sans-serif;font-size:13px;padding:4px 6px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink);margin-bottom:5px}
 .mini canvas{width:100%;height:104px;display:block}
@@ -1548,6 +1556,73 @@ function plot(cv,ivKey,dvKeys,runs,small){
     });
     g.restore();
   };
+  // measurement overlay, large plot only: the shaded integral goes down first so
+  // the curve stays readable, then the secants, then the tangent, then the pin
+  // markers on top.
+  if(cv.id==='bigPlot'&&run0.length>1&&dvKeys.length){
+    g.save();
+    g.beginPath(); g.rect(L,T,pw,ph); g.clip();   // keep haloes off the axis labels
+    const dk=dvKeys[0], cyk=conv(dk);
+    const pins=(cv.pins||[]).slice().sort((a,b)=>a-b).map(xv=>nearest(xv));
+    const showArea=(PINMODE==='area'||PINMODE==='both');
+    const showSec =(PINMODE==='secant'||PINMODE==='both');
+    if(showArea&&pins.length>1&&areaMeta(ivKey,dk).ok){
+      const xa=cx(pins[0][ivKey]), xb=cx(pins[pins.length-1][ivKey]);
+      const inside=run0.filter(p=>cx(p[ivKey])>=xa-1e-9&&cx(p[ivKey])<=xb+1e-9);
+      if(inside.length>1){
+        const base=Y(clamp(0,y0,y1));          // zero when it is on the axis, else the axis edge
+        g.save(); g.globalAlpha=.17; g.fillStyle=cssv(VARS[dk].col)||cssv('--svg-default');
+        g.beginPath(); g.moveTo(X(xa),base);
+        inside.forEach(p=>g.lineTo(X(cx(p[ivKey])),Y(cyk(p[dk]))));
+        g.lineTo(X(xb),base); g.closePath(); g.fill(); g.restore();
+      }
+    }
+    if(showSec&&pins.length>1){
+      // halo first, so a measurement line never reads as part of the data
+      g.save();
+      for(const pass of [0,1]){
+        g.strokeStyle=pass?cssv('--ink'):cssv('--panel');
+        g.lineWidth=pass?1.9:4.6; g.globalAlpha=pass?.82:.85;
+        for(let i=1;i<pins.length;i++){
+          g.beginPath();
+          g.moveTo(X(cx(pins[i-1][ivKey])),Y(cyk(pins[i-1][dk])));
+          g.lineTo(X(cx(pins[i][ivKey])),Y(cyk(pins[i][dk])));
+          g.stroke();
+        }
+      }
+      g.restore();
+    }
+    if(cv.tangentX!=null){
+      const s=slopeAt(run0,ivKey,dk,conv,cv.tangentX);
+      if(s){
+        // clip the segment to the y-range mathematically; Y() clamps, which would
+        // otherwise bend the line flat at the plot edge and misreport the slope
+        let dxa=-(x1-x0)*0.14, dxb=(x1-x0)*0.14;
+        if(Math.abs(s.m)>1e-12){
+          const lo=(y0-s.y)/s.m, hi=(y1-s.y)/s.m;
+          dxa=Math.max(dxa,Math.min(lo,hi)); dxb=Math.min(dxb,Math.max(lo,hi));
+        }
+        if(dxb>dxa){
+          // --frame rather than --warn: --warn is close to the glucose brown and
+          // the tangent then reads as another trace. Halo underneath for the same
+          // reason, whatever colour the plotted variable happens to be.
+          g.save();
+          for(const pass of [0,1]){
+            g.strokeStyle=pass?cssv('--frame'):cssv('--panel');
+            g.lineWidth=pass?2.2:5.2; g.globalAlpha=pass?.95:.85;
+            g.beginPath();
+            g.moveTo(X(s.x+dxa),Y(s.y+s.m*dxa));
+            g.lineTo(X(s.x+dxb),Y(s.y+s.m*dxb));
+            g.stroke();
+          }
+          g.fillStyle=cssv('--panel'); g.beginPath(); g.arc(X(s.x),Y(s.y),5,0,6.284); g.fill();
+          g.fillStyle=cssv('--frame'); g.beginPath(); g.arc(X(s.x),Y(s.y),3.4,0,6.284); g.fill();
+          g.restore();
+        }
+      }
+    }
+    g.restore();
+  }
   if(run0.length>1){
     (cv.pins||[]).forEach(xv=>drawPoint(nearest(xv),true));
     if(cv.probeX!=null) drawPoint(nearest(cv.probeX),false);
@@ -1603,20 +1678,113 @@ function fmtVal(k,v){
   const V=VARS[k]; const dp = k==='pH'?2 : (Math.abs(v)>=100?0 : Math.abs(v)>=10?1:2);
   return v.toFixed(dp)+(V.u?' '+V.u:'');
 }
+/* ===== graph measurement tools: secant, tangent, bounded integral =====
+   All three are measured from the recorded curve rather than read out of the
+   model. The model stores no NET rate for any level variable -- glyl is
+   glycogenolysis only, lipo lipolysis only, ketoP production only, and there is
+   no dG/dt at all -- so a "model-exact" tangent is not available. Measuring both
+   the secant and the tangent the same way is also what makes them agree as the
+   interval narrows, which is the point of the tool. */
+let PINMODE='secant';                                  // 'secant' | 'area' | 'both'
+function unitOf(k){const v=VARS[k]; return (ALT&&v.alt)?v.alt.u:v.u;}
+function isRateVar(k){return /\/h$/.test(unitOf(k)||'');}
+// Against time a slope is a rate. Against any other variable it is a ratio in
+// mixed units, and calling that a "rate" would be false -- orient5 deliberately
+// has students plot one variable against another, so this is not an edge case.
+function slopeMeta(ivKey,dvKey){
+  const du=unitOf(dvKey)||'', iu=unitOf(ivKey)||'';
+  if(ivKey==='t') return {word:'average rate',inst:'instantaneous rate',u:du?du+' per h':'per h'};
+  return {word:'average slope',inst:'slope',u:(du||'1')+' per '+(iu||'1')};
+}
+// The integral of a rate is a physical amount. The integral of a level or a
+// concentration is an area under the curve -- a clinical index, not a quantity
+// of anything -- so the two are labelled differently.
+function areaMeta(ivKey,dvKey){
+  if(ivKey!=='t') return {ok:false,why:'Area needs Time on the horizontal axis.'};
+  const du=unitOf(dvKey)||'';
+  if(isRateVar(dvKey)) return {ok:true,word:'total',u:du.replace(/\/h$/,'')};
+  return {ok:true,word:'area under the curve',u:du?du+'\u00b7h':'h'};
+}
+function sortedXY(run,ivKey,dvKey,conv){
+  const cx=conv(ivKey),cy=conv(dvKey);
+  return run.map(p=>[cx(p[ivKey]),cy(p[dvKey])]).sort((m,n)=>m[0]-n[0]);
+}
+function trapz(run,ivKey,dvKey,conv,a,b){
+  const pts=sortedXY(run,ivKey,dvKey,conv).filter(q=>q[0]>=a-1e-9&&q[0]<=b+1e-9);
+  let v=0; for(let i=1;i<pts.length;i++) v+=(pts[i][0]-pts[i-1][0])*(pts[i][1]+pts[i-1][1])/2;
+  return {v:v,n:pts.length};
+}
+function slopeAt(run,ivKey,dvKey,conv,xv){
+  const pts=sortedXY(run,ivKey,dvKey,conv);
+  if(pts.length<2) return null;
+  let i=0,bd=Infinity;
+  pts.forEach((q,k)=>{const d=Math.abs(q[0]-xv); if(d<bd){bd=d;i=k;}});
+  const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)];
+  if(b[0]-a[0]<=1e-12) return null;
+  return {m:(b[1]-a[1])/(b[0]-a[0]),x:pts[i][0],y:pts[i][1]};
+}
+function fmtNum(v){const a=Math.abs(v); return v.toFixed(a>=100?0:a>=10?1:a>=1?2:3);}
+function unitSuffix(k){const u=unitOf(k); return u?' '+u:'';}
+
 function renderPins(cv,outEl){
   const holder=$('pinlist'); if(!holder || cv.id!=='bigPlot') return;
   const m=PLOTMETA.get(cv); const run=(m&&m.runs[m.runs.length-1])||[];
-  if(!cv.pins||!cv.pins.length||run.length<2){ holder.innerHTML=''; return; }
-  const cxp=m.conv(m.ivKey);
-  const rows=cv.pins.slice().sort((a,b)=>a-b).map(xv=>{
-    let bp=run[0],bd=Infinity;
-    run.forEach(p=>{const dd=Math.abs(cxp(p[m.ivKey])-xv); if(dd<bd){bd=dd;bp=p;}});
-    const parts=[fmtVal(m.ivKey,cxp(bp[m.ivKey]))].concat(m.dvKeys.map(k=>fmtVal(k,m.conv(k)(bp[k]))));
-    return '<span class="pin">'+parts.join('  \u00b7  ')+'</span>';
-  });
-  holder.innerHTML='<span class="pinlab">Saved points</span>'+rows.join('')+
+  const anyPins=!!(cv.pins&&cv.pins.length), anyTan=(cv.tangentX!=null);
+  if(!m||run.length<2||(!anyPins&&!anyTan)){ holder.innerHTML=''; return; }
+  const cxp=m.conv(m.ivKey), dk=m.dvKeys[0], cyd=m.conv(dk);
+  const nearest=xv=>{let bp=run[0],bd=Infinity;
+    run.forEach(p=>{const dd=Math.abs(cxp(p[m.ivKey])-xv); if(dd<bd){bd=dd;bp=p;}}); return bp;};
+  const pins=(cv.pins||[]).slice().sort((a,b)=>a-b).map(nearest);
+  const sm=slopeMeta(m.ivKey,dk), am=areaMeta(m.ivKey,dk);
+
+  let head='';
+  if(anyPins) head+='<span class="pinlab">Saved points</span>'+
+    pins.map(bp=>'<span class="pin">'+
+      [fmtVal(m.ivKey,cxp(bp[m.ivKey]))].concat(m.dvKeys.map(k=>fmtVal(k,m.conv(k)(bp[k])))).join('  \u00b7  ')+
+      '</span>').join('');
+  head+='<span class="pinlab">Measure</span>'+
+    ['secant','area','both'].map(k=>'<button class="btn pmode'+(PINMODE===k?' on':'')+
+      '" data-pm="'+k+'">'+(k==='secant'?'Secant':k==='area'?'Area':'Both')+'</button>').join('')+
     '<button class="btn" id="bPinClear" style="padding:2px 8px;font-size:13px">Clear</button>';
-  const bc=$('bPinClear'); if(bc) bc.addEventListener('click',()=>{cv.pins=[];redrawProbe(cv);renderPins(cv,outEl);});
+  if(m.dvKeys.length>1)
+    head+='<span class="meas dim">Measuring '+VARS[dk].lab+', the first of the two plotted variables.</span>';
+
+  let body='';
+  if(pins.length>1&&PINMODE!=='area'){
+    for(let i=1;i<pins.length;i++){
+      const xa=cxp(pins[i-1][m.ivKey]), xb=cxp(pins[i][m.ivKey]);
+      const ya=cyd(pins[i-1][dk]),      yb=cyd(pins[i][dk]);
+      const dx=xb-xa, dy=yb-ya;
+      if(Math.abs(dx)<1e-12) continue;
+      body+='<span class="meas">\u0394 '+VARS[m.ivKey].lab+' '+fmtNum(dx)+unitSuffix(m.ivKey)+
+            '  \u00b7  \u0394 '+VARS[dk].lab+' '+fmtNum(dy)+unitSuffix(dk)+
+            '  \u00b7  <b>'+sm.word+' '+fmtNum(dy/dx)+' '+sm.u+'</b></span>';
+    }
+  }
+  if(pins.length>1&&PINMODE!=='secant'){
+    if(!am.ok) body+='<span class="meas dim">'+am.why+'</span>';
+    else{
+      const xa=cxp(pins[0][m.ivKey]), xb=cxp(pins[pins.length-1][m.ivKey]);
+      const r=trapz(run,m.ivKey,dk,m.conv,xa,xb);
+      body+='<span class="meas"><b>'+am.word+' '+fmtNum(r.v)+' '+am.u+'</b>'+
+            '  \u00b7  between '+fmtNum(xa)+' and '+fmtNum(xb)+unitSuffix(m.ivKey)+
+            '  \u00b7  '+r.n+' samples'+
+            (m.y0>0?'  \u00b7  measured from zero, so the shaded band is clipped at the axis':'')+
+            '</span>';
+    }
+  }
+  if(anyTan){
+    const s=slopeAt(run,m.ivKey,dk,m.conv,cv.tangentX);
+    if(s) body+='<span class="meas tan"><b>'+sm.inst+' '+fmtNum(s.m)+' '+sm.u+'</b>'+
+          '  \u00b7  at '+VARS[m.ivKey].lab+' '+fmtNum(s.x)+unitSuffix(m.ivKey)+
+          '  \u00b7  measured from the recorded curve</span>';
+  }
+  holder.innerHTML=head+body;
+  const bc=$('bPinClear');
+  if(bc) bc.addEventListener('click',()=>{cv.pins=[];cv.tangentX=null;cv._pinHist=[];
+    redrawProbe(cv);renderPins(cv,outEl);});
+  holder.querySelectorAll('[data-pm]').forEach(b=>b.addEventListener('click',()=>{
+    PINMODE=b.dataset.pm; redrawProbe(cv); renderPins(cv,outEl);}));
 }
 function redrawProbe(cv){
   if(cv.id==='bigPlot'){ drawBig(); return; }
@@ -1651,8 +1819,21 @@ function attachProbe(cv,outEl){
     if(px<m.L-4||px>m.L+m.pw+4) return;
     const xv=m.x0+(px-m.L)/m.pw*(m.x1-m.x0);
     cv.pins=cv.pins||[];
+    // keep the two previous pin states so a double-click can undo both of its
+    // own clicks; the toggle itself stays instant rather than debounced
+    cv._pinHist=(cv._pinHist||[]).concat([cv.pins.slice()]).slice(-2);
     const near=cv.pins.findIndex(v=>Math.abs(v-xv)<(m.x1-m.x0)*0.02);
     if(near>=0) cv.pins.splice(near,1); else cv.pins.push(xv);
+    redrawProbe(cv); renderPins(cv,outEl);
+  });
+  cv.addEventListener('dblclick',e=>{
+    const m=PLOTMETA.get(cv); if(!m) return;
+    const r=cv.getBoundingClientRect(), px=e.clientX-r.left;
+    if(px<m.L-4||px>m.L+m.pw+4) return;
+    if(cv._pinHist&&cv._pinHist.length) cv.pins=cv._pinHist[0].slice();
+    cv._pinHist=[];
+    const xv=m.x0+(px-m.L)/m.pw*(m.x1-m.x0);
+    cv.tangentX=(cv.tangentX!=null&&Math.abs(cv.tangentX-xv)<(m.x1-m.x0)*0.02)?null:xv;
     redrawProbe(cv); renderPins(cv,outEl);
   });
   cv.addEventListener('mouseleave',()=>{ if(outEl) outEl.textContent=''; cv.probeX=null; redrawProbe(cv); });
@@ -1859,8 +2040,13 @@ const MODULES=[
     done:()=>{const g=RD.ggraph(1); if(!g) return false; const sel=g.querySelectorAll('select');
       return sel.length>1 && sel[0].value==='G' && sel[1].value==='liverGly';}, at:()=>RD.ggraph(1)},
    {t:'Click that small graph to open it in the large plot above.', read:()=>RD.ggraph(1)},
-   {t:'Hover along the curve in the large plot to read off points. Click the plot once you have found where plasma [glucose] levels off.', read:()=>RD.bigPlot()}],
-  debrief:'The first menu is always the vertical axis and the second the horizontal, so setting the second to anything other than Time plots one variable against another. Because every variable is recorded as the model runs, you can decide what to plot after the experiment is over, and the large plot on the Graphs tab is where you read values off a curve.'},
+   {t:'Hover along the curve in the large plot to read off points. Click the plot once you have found where plasma [glucose] levels off.', read:()=>RD.bigPlot()},
+   {t:'Now click the first small graph, Plasma [glucose] against Time, to bring it into the large plot.', read:()=>RD.ggraph(0)},
+   {t:'Click the curve right at the start, then again at about 12 h. Two saved points make a secant: the row under the plot gives the change in each variable and the average rate between them.',
+    done:()=>{const cv=$('bigPlot'); return !!cv&&(cv.pins||[]).length>=2;}, at:()=>RD.bigPlot()},
+   {t:'Now double-click the curve just after the fast begins. That draws a tangent and reports the instantaneous rate there, which is more than twenty times the average you just measured \u2014 almost the whole fall happens in the first half hour.',
+    done:()=>{const cv=$('bigPlot'); return !!cv&&cv.tangentX!=null;}, at:()=>RD.bigPlot()}],
+  debrief:'The first menu is always the vertical axis and the second the horizontal, so setting the second to anything other than Time plots one variable against another. Because every variable is recorded as the model runs, you can decide what to plot after the experiment is over, and the large plot on the Graphs tab is where you read values off a curve. Two saved points measure an average rate and a double-click measures an instantaneous one. Both are measured from the recorded curve rather than taken from the model, which is why they converge as you move the two points closer together. Against Time a slope is a rate; against another variable, as in the glycogen plot you made a moment ago, the same measurement is a ratio in mixed units \u2014 how much plasma glucose each gram of glycogen buys \u2014 and Area is unavailable there, because an area under that curve would not mean anything.'},
 
  {id:'orient4',lv:3,kind:'orientation',t:'Reading the regulation',
   brief:'Insulin and glucagon appear in a panel at the lower left of the diagram. Circular badges beside the arrows mark the flows each hormone acts on: a plus for an increase, a minus for a decrease.',
@@ -2354,7 +2540,7 @@ document.querySelectorAll('[data-start]').forEach(b=>b.addEventListener('click',
   if(b.dataset.start==='orient') setTimeout(openOrientMenu,220);
 }));
 ['about_open','about_open_w'].forEach(id=>{const e=$(id); if(e) e.addEventListener('click',()=>{fadeIn('about',240);});});
-const VERSION='1.0.1', BUILD='2026-11-07';
+const VERSION='1.1.0', BUILD='2026-12-01';
 const LVLNEW={
  7:'The whole model, with no set task, plus a control for acute illness. Nothing here is part of the laboratory sequence.',
  1:'The essentials: food arriving, the blood glucose pool, and the energy the body spends.',
